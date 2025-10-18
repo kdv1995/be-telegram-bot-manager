@@ -1,0 +1,111 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enums for user status and role
+enum UserStatus {
+  ACTIVE
+  LEFT
+  BANNED
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+// App roles for RBAC on non-Telegram users
+enum AppRole {
+  USER
+  MANAGER
+  ADMIN
+}
+
+// Telegram user profile
+model TelegramUser {
+  id        BigInt     @id // Telegram user id
+  username  String?    @unique
+  joinedAt  DateTime   @default(now())
+  status    UserStatus @default(ACTIVE)
+  role      UserRole   @default(USER)
+  isActive  Boolean    @default(true)
+  lastActiveAt DateTime @default(now())
+  deactivatedAt DateTime?
+  // Block/unblock fields
+  isBlocked   Boolean   @default(false)
+  blockedAt   DateTime?
+  unblockedAt DateTime?
+  blockedReason String?
+
+  // Relations
+  sessions  TelegramSession[]
+
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@index([username])
+  @@index([isActive, updatedAt])
+  @@index([status])
+  @@index([isBlocked])
+}
+
+// Per-user per-chat session
+model TelegramSession {
+  id               BigInt   @id @default(autoincrement())
+  userId           BigInt
+  chatId           BigInt
+  language         String?  @db.VarChar(10)
+  preferences      Json?
+  lastInteractionAt DateTime @default(now())
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  user TelegramUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, chatId], name: "user_chat_unique")
+  @@index([chatId])
+}
+
+// Application user (email/password) for management frontend
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String?
+  role         AppRole  @default(USER)
+  isActive     Boolean  @default(true)
+  lastLoginAt  DateTime?
+  lastLogoutAt DateTime?
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  refreshTokens RefreshToken[]
+
+  @@index([role])
+  @@index([isActive])
+}
+
+model RefreshToken {
+  id          String   @id @default(cuid())
+  userId      String
+  hashedToken String   @unique
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime @default(now())
+  userAgent   String?
+  ip          String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
